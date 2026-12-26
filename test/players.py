@@ -25,6 +25,14 @@ with sync_playwright() as p:
     d = J(A, "[...__g.social.guests.values()].map(a=>[a.name,a.pos.x,a.pos.z])[0]"); me = J(B, '[__g.me.pos.x,__g.me.pos.z]'); check('they meet on the street, in the right spot', bool(d) and abs(d[1] - me[0]) < .6 and abs(d[2] - me[1]) < .6, str(d))
     J(B, "__g.social.say('Hey neighbor');0"); both(4); check('messages arrive', J(A, "__g.social.log.some(m=>m.t==='Hey neighbor'&&m.who==='Biscuit')")); check('and are not doubled for the sender', J(B, "__g.social.log.length") == 1)
     J(A, "__g.social.send([...__g.social.people.keys()][0],'hug');0"); both(6); check('hugs arrive', 'hugged' in B.locator('#toast').inner_text(), B.locator('#toast').inner_text())
+    # accounts and reports
+    C = c.new_page(); C.set_default_timeout(90000); C.add_init_script("window.name='guest-c';window.__hold=true"); C.goto(f'http://127.0.0.1:{srv.server_port}/index.html'); C.wait_for_function('window.__ok'); C.wait_for_timeout(1200)
+    C.evaluate("__g.sheets.people()"); C.get_by_text('Keep your house').wait_for(); C.locator('#acct-in').fill('nope'); C.get_by_role('button', name='Keep it').click(); check('a bad email is caught', 'look right' in C.locator('.acct .note').inner_text())
+    C.locator('#acct-in').fill('taken@example.com'); C.get_by_role('button', name='Keep it').click(); C.wait_for_timeout(300); check('a taken email points to sign-in', 'already has a house' in C.locator('.acct .note').inner_text())
+    C.locator('#acct-in').fill('new@example.com'); C.get_by_role('button', name='Keep it').click(); C.wait_for_timeout(300); check('a guest can keep their house', C.evaluate('__sb.kept') == 'new@example.com' and 'Check your email' in C.locator('.acct .note').inner_text())
+    C.get_by_role('button', name='I already have a house').click(); C.wait_for_timeout(300); check('or sign in on a second device', C.evaluate('__sb.otp') == 'new@example.com'); C.close()
+    J(A, "__g.sheets.people()"); A.get_by_text('Signed in as').wait_for(); check('a member sees their account', 'member-a@example.com' in A.locator('.acct').inner_text()); J(A, "document.querySelector('#sheet .rb').click()")
+    J(A, "__g.select({rac:[...__g.social.guests.values()][0]})"); A.locator('#card').get_by_role('button', name='Report').click(); A.wait_for_timeout(300); both(2); check('reporting sends a report and mutes', J(A, "__sb.rows?.[0]?.[0]") == 'reports' and J(A, '__g.social.guests.size') == 0, A.locator('#toast').inner_text()); J(A, "__g.social.mute.clear();__g.social.keep()"); both(3)
     for g in P: J(g, 'Object.assign(__sb,{sent:0,got:0});0')
     t = 0
     for k in range(12):

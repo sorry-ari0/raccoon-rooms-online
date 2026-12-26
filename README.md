@@ -1,19 +1,19 @@
 # Raccoon Rooms online: notes for Jon
 
-Everything needed to give the [GitHub copy of Raccoon Rooms](https://github.com/sorry-ari0/raccoon-rooms) other players, messages, and progress that follows a player between devices. Nothing here is switched on yet: no Supabase project exists, and the game repo is unchanged.
+Everything needed to give the [GitHub copy of Raccoon Rooms](https://github.com/sorry-ari0/raccoon-rooms) other players, messages, and progress that follows a player between devices. Nothing here is switched on yet: no Supabase project exists. The game already contains the sign-in panel, the report button and the hooks for this; they stay hidden until `online.js` and a config are added.
 
 **Status, 26 Dec 2026**
 
 | Part | State |
 | --- | --- |
 | Database rules (`supabase/schema.sql`) | Written. 26 checks pass on a plain Postgres 16 (`test/rules.sh`) |
-| Connecting code (`client/online.js`) | Written. 12 checks pass with two players in the real game (`test/players.py`), against a stand-in for Supabase |
+| Connecting code (`client/online.js`) | Written. 18 checks pass with two players in the real game (`test/players.py`), against a stand-in for Supabase |
 | A real Supabase project | **Not created, so nothing has run against the real service.** First thing to verify |
-| Sign-in panel, report button | Not built. The functions they call exist |
+| Sign-in panel, report button, refusal messages | Built into the game (in “Who’s online” and on a player’s card), tested against the stand-in |
 
 ## How it fits
 
-The game already has all of this working on claude.ai, where the page provides three services: `room` (who is here), `user` (who am I) and `db` (saved documents). `client/online.js` provides the same three from Supabase, so `social.js` and `keep.js` run unchanged. The patch to the game is 8 lines.
+The game already has all of this working on claude.ai, where the page provides three services: `room` (who is here), `user` (who am I) and `db` (saved documents). `client/online.js` provides the same three from Supabase, so `social.js` and `keep.js` run unchanged. The patch to the game is two script tags.
 
 | The game does | Supabase gets |
 | --- | --- |
@@ -67,10 +67,9 @@ Standing still costs nothing. Two players moving nonstop use the monthly 2 milli
 
 ## Still to build
 
-- **Sign-in panel.** `ONLINE.account.keep(email)` upgrades a guest, `.signIn(email)` is for a second device, `.state()` says which you are. Supabase's built-in email sender is for testing only, so set up SMTP before real players.
-- **Report button** on another player's card: `ONLINE.report(id, why)`. Mute already exists and is local.
+- **Email.** The sign-in panel sends a link by email (`ONLINE.account.keep` for a guest, `.signIn` on a second device). Supabase's built-in sender is for testing only, so set up SMTP before real players, and try the whole round trip: link in the email, back to the site, "Welcome back" offer.
+- **A reason with a report.** The Report button sends the player's id with no text and mutes them locally.
 - **Moderation.** There is no dashboard. To see reports with what was said: `select r.*, m.body, m.created_at from reports r join messages m on m.user_id = r.reported order by m.created_at desc;` To ban: `insert into bans (user_id, why) values ('…', '…');`
-- **Show refusals.** `online.js` fires an `online-refused` window event when `say` is refused (too fast, banned). Nothing listens yet.
 - **Open homes** refresh every 5 minutes by polling, to save messages.
 
 ## Rules a cheater runs into
@@ -90,7 +89,7 @@ The game also filters chat on the receiving side, so text is checked twice. Ever
 | --- | --- |
 | `supabase/schema.sql` | Tables, access rules, channel rules, `say`, `wave`, cleanup |
 | `client/online.js` | The bridge between the game and Supabase |
-| `client/game.patch` | The 8-line change to the game |
+| `client/game.patch` | The two script tags to add to the game's `index.html` |
 | `client/online.config.example.js` | Where the project URL and public key go |
 | `client/vendor/supabase.js` | supabase-js 2.121.0, MIT |
 | `test/` | Rule checks, a Supabase stand-in for the browser, the two-player test |
