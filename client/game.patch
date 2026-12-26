@@ -1,0 +1,46 @@
+diff --git a/index.html b/index.html
+index 6cf4026..4e37ba0 100644
+--- a/index.html
++++ b/index.html
+@@ -145,6 +145,8 @@ body.turned{position:fixed!important;left:0;top:0;width:var(--vh);height:var(--v
+ 
+ <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/addons/"}}</script>
+ <script>addEventListener('error',e=>{if(!window.__ok)document.getElementById('loadt').textContent='The room could not load. Reload the page to try again.'},true)</script>
++<script src="online.config.js"></script>
++<script src="js/online.js"></script>
+ <script type="module" src="js/main.js"></script>
+ </body>
+ </html>
+diff --git a/js/main.js b/js/main.js
+index b962cdf..0e7f8d2 100644
+--- a/js/main.js
++++ b/js/main.js
+@@ -18,7 +18,7 @@ import { Under, UNDER, LADDERS, GATOR } from './under.js';
+ import * as Scan from './scan.js';
+ import { Keep } from './keep.js';
+ 
+-const CLOUD = !!window.claude?.use; // reading photos, live visits and shared homes need the claude.ai page
++const HOST = window.__host || window.claude, CLOUD = !!window.claude?.use; // reading photos, live visits and shared homes need the claude.ai page
+ const $ = id => document.getElementById(id), V = (x, y, z) => new THREE.Vector3(x, y, z), PI = Math.PI;
+ const h = (tag, p = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(p)) k === 'on' ? Object.entries(v).forEach(([n, f]) => e.addEventListener(n, f)) : k in e && k !== 'list' && typeof v !== 'string' ? e[k] = v : v != null && e.setAttribute(k, v); e.append(...kids.flat().filter(x => x != null && x !== false)); return e; };
+ const icon = n => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), u = document.createElementNS('http://www.w3.org/2000/svg', 'use'); s.setAttribute('class', 'i'); u.setAttribute('href', '#' + n); s.append(u); return s; };
+@@ -283,7 +283,7 @@ function sendHome(a) { if (sel?.rac === a) select(null); if (place === 'home') {
+ const nm = (v, a, b, d) => Number.isFinite(+v) ? clamp(+v, a, b) : d, hx = (v, d) => /^#[0-9a-f]{6}$/i.test(v) ? v : d, tx = (v, n, d) => typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : d;
+ function cleanHome(id, d) { const r = d?.room || {}, w = nm(r.w, 2.6, 8, 4.6), D = nm(r.d, 2.6, 8, 4.2); return { fid: 'n:' + id, real: 1, ...cleanStyle(d?.style), bio: 'Opened their house', home: { room: { w, d: D, h: nm(r.h, 2.2, 3.4, 2.55), wall: hx(r.wall, '#3f8f8a'), floor: hx(r.floor, '#c98d55'), floorType: ['wood', 'carpet', 'tile'].includes(r.floorType) ? r.floorType : 'wood', window: r.window === 'back' ? 'back' : 'left' }, items: (Array.isArray(d?.items) ? d.items : []).slice(0, 26).filter(i => i && SIZES[i.kind]).map(i => { const S = SIZES[i.kind]; return { kind: i.kind, name: tx(i.name, 40, KIND_NAMES[i.kind]), w: nm(i.w, .05, 3.4, S[0]), h: nm(i.h, .02, 2.5, S[1]), d: nm(i.d, .02, 3, S[2]), c: hx(i.c, '#c98d55'), c2: hx(i.c2, '#fff0d8'), x: nm(i.x, -w / 2, w / 2, 0), z: nm(i.z, -D / 2, D / 2, 0), y: nm(i.y, 0, 2.2, 0), ry: nm(i.ry, -7, 7, 0), seat: i.seat ? nm(i.seat, .1, 1.1, .4) : undefined, parts: Array.isArray(i.parts) ? i.parts.slice(0, 36).filter(p => p && Array.isArray(p.pos) && Array.isArray(p.size)) : undefined }; }) } }; }
+ function shareHome() { if (!shareOn || !homes) return; let n = 0; const R = roomSpec, d = { style: me.style, room: { w: R.w, d: R.d, h: R.h, wall: R.wall, floor: R.floor, floorType: R.floorType, window: R.window }, items: homeItems().filter(i => !i.hidden).slice(0, 26).map(i => { const s = specOf(i); return { kind: s.kind, name: s.name, w: i.w, h: i.h, d: i.d, c: s.c, c2: s.c2, x: i.x, y: i.y || 0, z: i.z, ry: i.ry, seat: s.seat || null, parts: s.parts?.length && !s.puff && n++ < 6 ? s.parts : null }; }) }, j = JSON.stringify(d); if (j === lastShare) return; lastShare = j; homes.put(JSON.parse(j)); }
+-Promise.all([window.claude?.use?.('db'), window.claude?.use?.('user')]).then(async ([db, user]) => { if (!db || !user) return; const id = await user.id(); if (!id) return; keep.link(db, id, (c, answer) => { const go = y => { onClose = null; closeSheet(); answer(y); }; openSheet('Welcome back', [h('p', {}, `You have a house saved on another device, from ${new Date(c.t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}: ${c.caps} ${c.caps === 1 ? 'cap' : 'caps'} and ${c.wins} of 5 bosses caught.`), h('div', { class: 'chips' }, btn('Open that one', () => go(true), 'p'), btn('Keep this one', () => go(false)))]); }); const doc = db.doc('homes/' + id); homes = { put: d => doc.set(d).catch(() => { shareOn = false; toast('Your house could not be shared from this account'); }), del: () => doc.delete().catch(() => { }) }; db.collection('homes').onSnapshot(q => { neighbors = q.docs.filter(x => x.id !== id).slice(0, 6).map(x => cleanHome(x.id, x.data())); if (place === 'town') { LOTS.forEach((_, i) => i !== 2 && town.houses[i].name(lotOwner(i).name)); } count(); }, () => { }); shareHome(); }).catch(() => { });
++Promise.all([HOST?.use?.('db'), HOST?.use?.('user')]).then(async ([db, user]) => { if (!db || !user) return; const id = await user.id(); if (!id) return; keep.link(db, id, (c, answer) => { const go = y => { onClose = null; closeSheet(); answer(y); }; openSheet('Welcome back', [h('p', {}, `You have a house saved on another device, from ${new Date(c.t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}: ${c.caps} ${c.caps === 1 ? 'cap' : 'caps'} and ${c.wins} of 5 bosses caught.`), h('div', { class: 'chips' }, btn('Open that one', () => go(true), 'p'), btn('Keep this one', () => go(false)))]); }); const doc = db.doc('homes/' + id); homes = { put: d => doc.set(d).catch(() => { shareOn = false; toast('Your house could not be shared from this account'); }), del: () => doc.delete().catch(() => { }) }; db.collection('homes').onSnapshot(q => { neighbors = q.docs.filter(x => x.id !== id).slice(0, 6).map(x => cleanHome(x.id, x.data())); if (place === 'town') { LOTS.forEach((_, i) => i !== 2 && town.houses[i].name(lotOwner(i).name)); } count(); }, () => { }); shareHome(); }).catch(() => { });
+ 
+ async function applyRoom(spec, items) { closeSheet(); select(null); if (items) { for (const it of [...sim.items]) { for (const a of Object.values(it.users)) { a.perch = a.perchWas = null; a.pos.y = 0; a.floor = 0; } if (!it.a.ball && !it.a.player && !(it.a.snack && !items.some(i => i.kind === 'bin'))) { toBag(specOf(it), it.how || 'mine'); it.g.removeFromParent(); sim.items = sim.items.filter(i => i !== it); } } } await setRoom(spec); if (items) for (const s of items) { const it = await addItem({ ...s, seen: true }); sim.pop(it.body); } for (const it of sim.items) if (!it.a.wall) drop(it, it.x, it.z); else putAt(it, clamp(it.x, -room.o.w / 2 + .5, room.o.w / 2 - .5), Math.abs(it.g.rotation.y) < .1 ? -room.o.d / 2 + .025 : it.z, it.g.rotation.y, it.y); sim.refresh(); for (const a of sim.racs) { a.script = null; const p = nav.random(); a.pos.set(p.x, 0, p.z); a.tailReady = false; a.focus = null; a.close = null; a.play('cheer'); a.wait = 1.5; } home(); count(); save(); }
+ function visit(o) { const p = nav.random(); toast(o.name + ' is on the way'); sim.deliver(p, .75, () => { const a = sim.addRaccoon(o, p); a.yaw = cam.yaw; sim.run(a, sim.fidget(a, 'cheer', 1.7), 'Just got here'); a.jolt(-5); sim.pop(a.root); count(); save(); }); }
+@@ -388,8 +388,8 @@ sheets.people = () => {
+   if (!chatOn) plog.hidden = true; social.open = 1; onClose = () => { social.open = 0; plist = plog = pnote = null; social.changed(); }; people(); chatLog(); social.changed();
+ };
+ $('bpals').onclick = $('pchat').onclick = () => sheets.people();
+-window.claude?.use?.('user').then(u => u?.id()).then(id => { userId = id || null; }).catch(() => { });
+-(window.__net ? Promise.resolve(window.__net) : Promise.resolve(window.claude?.use?.('room'))).then(net => { if (net) social.join(net); }).catch(() => { });
++HOST?.use?.('user').then(u => u?.id()).then(id => { userId = id || null; }).catch(() => { });
++(window.__net ? Promise.resolve(window.__net) : Promise.resolve(HOST?.use?.('room'))).then(net => { if (net) social.join(net); }).catch(() => { });
+ 
+ /* ---------------- the loop ---------------- */
+ const nightTint = new THREE.Color('#c3a5bd');

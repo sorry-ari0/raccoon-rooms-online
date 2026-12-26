@@ -1,0 +1,52 @@
+\set ON_ERROR_STOP on
+insert into auth.users (id, is_anonymous) values ('00000000-0000-0000-0000-00000000000a', false), ('00000000-0000-0000-0000-00000000000b', false), ('00000000-0000-0000-0000-00000000000c', true);
+insert into private.blocked_words values ('heck'), ('a.b');
+create function pg_temp.act(who text, guest boolean default false, topic text default '') returns void language sql as $$ select set_config('request.jwt.claims', json_build_object('sub', '00000000-0000-0000-0000-00000000000' || who, 'is_anonymous', guest)::text, false), set_config('realtime.topic', topic, false) $$;
+create function pg_temp.fails(what text, q text) returns text language plpgsql as $$ begin execute q; raise exception 'SHOULD HAVE BEEN REFUSED: %', what; exception when others then if sqlerrm like 'SHOULD%' then raise; end if; return 'refused  ' || what || '  (' || sqlerrm || ')'; end $$;
+create function pg_temp.is(what text, ok boolean) returns text language plpgsql as $$ begin if ok is not true then raise exception 'WRONG: %', what; end if; return 'ok       ' || what; end $$;
+grant execute on all functions in schema pg_temp to authenticated;
+\t on
+set role authenticated;
+select pg_temp.act('a');
+insert into saves (data) values ('{"caps":3}'); insert into homes (data) values ('{"x":1}');
+select pg_temp.is('a player reads their own save', (select data->>'caps' from saves) = '3');
+select pg_temp.fails('saving as somebody else', $$insert into saves (user_id, data) values ('00000000-0000-0000-0000-00000000000b', '{}')$$);
+select pg_temp.fails('a save over 1.2 MB', $$update saves set data = to_jsonb(repeat('x', 1300000))$$);
+select pg_temp.fails('reading the message log', $$select * from messages$$);
+select pg_temp.fails('writing past say()', $$insert into messages (user_id, body) values (auth.uid(), 'hi')$$);
+select pg_temp.fails('lifting a ban', $$delete from bans$$);
+select pg_temp.fails('reading the blocked words', $$select * from private.blocked_words$$);
+select pg_temp.fails('sweeping', $$select private.sweep()$$);
+select pg_temp.act('b');
+select pg_temp.is('other saves are invisible', (select count(*) from saves) = 0);
+select pg_temp.is('open homes are visible', (select count(*) from homes) = 1);
+update homes set data = '{"x":2}'; delete from homes;
+select pg_temp.is('but cannot be changed or closed by others', (select data->>'x' from homes) = '1');
+select pg_temp.act('c', true);
+select pg_temp.fails('a guest saving', $$insert into saves (data) values ('{}')$$);
+-- live channels
+select pg_temp.act('a', false, 'lobby');
+insert into realtime.messages (topic, extension) values ('lobby', 'presence');
+select pg_temp.fails('faking a chat message in the lobby', $$insert into realtime.messages (topic, extension) values ('lobby', 'broadcast')$$);
+select pg_temp.act('a', false, 'place:town');
+insert into realtime.messages (topic, extension) values ('place:town', 'broadcast');
+select pg_temp.act('a', false, 'elsewhere');
+select pg_temp.fails('using a made-up channel', $$insert into realtime.messages (topic, extension) values ('elsewhere', 'broadcast')$$);
+-- chat
+select pg_temp.act('a', false, 'lobby');
+select say(E'  hello   there\u200b see www.x.com or HECK call +1 415 555 0134 a.b  ') > 0;
+select pg_temp.fails('two messages at once', $$select say('again')$$);
+select pg_temp.fails('an empty message', $$select say('   ')$$);
+select wave('00000000-0000-0000-0000-00000000000b'); select pg_temp.fails('waving nonstop', $$select wave('00000000-0000-0000-0000-00000000000b')$$);
+insert into reports (reported, why) values ('00000000-0000-0000-0000-00000000000b', 'rude');
+select pg_temp.fails('reporting in someone else''s name', $$insert into reports (reporter, reported) values ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-00000000000c')$$);
+reset role;
+select pg_temp.is('the message was cleaned: ' || body, body = 'hello there see (link) or **** call (number) ****') from messages;
+select pg_temp.is('and sent to the lobby by the database', exists (select 1 from realtime.messages where event = 'say' and topic = 'lobby' and private and payload->>'id' like '%a'));
+insert into messages (user_id, body, created_at) select '00000000-0000-0000-0000-00000000000b', 'x', now() - i * interval '2 seconds' from generate_series(1, 15) i; insert into bans (user_id) values ('00000000-0000-0000-0000-00000000000c');
+insert into messages (user_id, body, created_at) values ('00000000-0000-0000-0000-00000000000a', 'old', now() - interval '9 days');
+set role authenticated; select pg_temp.act('b', false, 'lobby'); select pg_temp.fails('more than 15 messages a minute', $$select say('spam')$$);
+select pg_temp.act('c', true, 'lobby'); select pg_temp.fails('a banned player talking', $$select say('hi')$$);
+select pg_temp.fails('a banned player appearing', $$insert into realtime.messages (topic, extension) values ('lobby', 'presence')$$); select pg_temp.is('a banned player hears nothing', (select count(*) from realtime.messages) = 0);
+reset role; set role anon; select pg_temp.fails('the public key alone talking', $$select public.say('hi')$$); select pg_temp.fails('the public key alone reading homes', $$select * from public.homes$$); reset role;
+select private.sweep(); select pg_temp.is('old messages are swept, reported people''s are kept', not exists (select 1 from messages where body = 'old') and exists (select 1 from messages where body = 'x'));

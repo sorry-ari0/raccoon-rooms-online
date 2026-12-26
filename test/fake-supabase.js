@@ -1,0 +1,15 @@
+/* A stand-in for Supabase between tabs of one browser, for test/players.py. It keeps the same rules
+   (only the database talks in the lobby, five presence calls per 30 s) and counts messages the way the free plan does. */
+window.supabase = { createClient() {
+  const uid = crypto.randomUUID(), guest = !/member/.test(name), wire = new BroadcastChannel('sb'), chans = new Map(), seen = {}, calls = [], N = window.__sb = { uid, sent: 0, got: 0, tracks: 0, broken: [], store: {} }; let n = Date.now();
+  const ok = data => Promise.resolve({ data, error: null }), user = { id: uid, is_anonymous: guest };
+  const put = (topic, m) => { wire.postMessage({ topic, from: uid, ...m }); }, take = m => { const c = chans.get(m.topic); if (m.pres) { (seen[m.topic] ||= {}); if (m.pres === 'gone') delete seen[m.topic][m.from]; else { const isNew = !seen[m.topic][m.from]; seen[m.topic][m.from] = [m.pres]; if (isNew && c?.mine) put(m.topic, { pres: c.mine }); } if (c) { N.got++; c.fire('presence', 'sync'); } } else if (c?.on_) { N.got++; c.fire('broadcast', m.event, { payload: m.payload }); } };
+  wire.onmessage = e => take(e.data); addEventListener('pagehide', () => { for (const t of chans.keys()) put(t, { pres: 'gone' }); });
+  const channel = (topic, { config = {} } = {}) => { if (!config.private) N.broken.push('public channel ' + topic); const L = [], c = { fire: (k, ev, a) => L.forEach(([K, E, f]) => K === k && E === ev && f(a)), on(k, { event }, f) { L.push([k, event, f]); return c; }, subscribe(f) { chans.set(topic, c); setTimeout(() => { c.on_ = 1; f('SUBSCRIBED'); }, 60); return c; }, presenceState: () => ({ ...(seen[topic] || {}) }),
+    track(f) { if (Object.keys(f).length > 10) N.broken.push('too many presence keys'); const t = Date.now(); calls.push(t); N.tracks++; if (calls.filter(x => x > t - 30000).length > 5) N.broken.push('presence too often'); c.mine = f; (seen[topic] ||= {})[uid] = [f]; N.sent++; put(topic, { pres: f }); return Promise.resolve('ok'); },
+    send(m) { if (topic === 'lobby') N.broken.push('client talked in the lobby'); N.sent++; put(topic, { event: m.event, payload: m.payload }); return Promise.resolve('ok'); } }; return c; };
+  return { channel, removeChannel(c) { for (const [t, x] of chans) if (x === c) chans.delete(t); return Promise.resolve('ok'); }, realtime: { setAuth: async () => { } },
+    auth: { getSession: () => ok({ session: null }), signInAnonymously: () => ok({ session: { user, access_token: 'x' } }), onAuthStateChange() { } },
+    rpc(fn, a) { const m = fn === 'say' ? { event: 'say', payload: { id: uid, n: ++n, t: a.p_text } } : { event: 'do', payload: { id: uid, to: a.p_to, k: 'wave' } }; put('lobby', m); take({ topic: 'lobby', ...m }); return ok(n); },
+    from: t => ({ select: () => ({ eq: (_, id) => ({ maybeSingle: () => ok(N.store[t]?.[id] ? { data: N.store[t][id] } : null) }), neq: () => ({ order: () => ({ limit: () => ok([]) }) }) }), upsert: r => { (N.store[t] ||= {})[r.user_id] = r.data; return ok(null); }, delete: () => ({ eq: () => ok(null) }), insert: () => ok(null) }) };
+} };
